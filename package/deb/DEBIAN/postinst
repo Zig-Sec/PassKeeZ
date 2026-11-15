@@ -1,0 +1,44 @@
+#!/bin/sh
+
+# Create service file for systemd
+# --------------------------------
+
+echo "/home/${SUDO_USER}/.local/share/systemd/user"
+
+mkdir -p /home/${SUDO_USER}/.local/share/systemd/user
+
+cat << EOF > /home/${SUDO_USER}/.local/share/systemd/user/passkeez.service
+[Unit]
+Description=FIDO2/ Passkey compatible authenticator for Linux
+After=network.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sleep 5
+ExecStart=passkeez
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+
+# Configure everything else
+# -----------------------------
+
+# Create a new (system) group called fido
+# - for explanation why a system group see: https://codeberg.org/r4gus/PassKeeZ/issues/21
+getent group fido || (groupadd -r fido && usermod -a -G fido $SUDO_USER)
+
+# Add uhid to the list of modules to load during boot
+echo "uhid" > /etc/modules-load.d/fido.conf
+
+# Create a udev rule that allows all users that belong to the group fido to access /dev/uhid
+echo 'KERNEL=="uhid", GROUP="fido", MODE="0660"' > /etc/udev/rules.d/90-uinput.rules
+udevadm control --reload-rules && udevadm trigger
+
+# Finally start service
+# -----------------------------
+
+systemctl --user --machine=${SUDO_USER}@ enable passkeez.service || true
+systemctl --user --machine=${SUDO_USER}@ start passkeez.service || true

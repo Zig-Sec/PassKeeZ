@@ -1,0 +1,3 @@
+#!/bin/sh
+
+rm "/home/${SUDO_USER}/.local/share/systemd/user/passkeez.service"

@@ -1,5 +1,10 @@
 const std = @import("std");
 
+const zon = @import("build.zig.zon");
+
+const name = "passkeez";
+const version = zon.version;
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -40,7 +45,7 @@ pub fn build(b: *std.Build) void {
     );
 
     const exe = b.addExecutable(.{
-        .name = "passkeez",
+        .name = name,
         .root_module = b.createModule(.{
             .target = target,
             .optimize = optimize,
@@ -96,4 +101,38 @@ pub fn build(b: *std.Build) void {
     const install_step = b.addInstallArtifact(manager_exe, .{});
     const manager_step = b.step("gui", "Compile the PassKeeZ password manager GUI application");
     manager_step.dependOn(&install_step.step);
+
+    // #######################################################
+    //                   .DEB Package
+    // #######################################################
+
+    const arch_str = switch (target.result.cpu.arch) {
+        .aarch64, .aarch64_be => "arm64",
+        .x86_64 => "amd64",
+        else => "unsupported",
+    };
+
+    const deb_tool = b.addExecutable(.{
+        .name = "make_deb",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/make_deb.zig"),
+            .target = b.graph.host,
+        }),
+    });
+
+    const deb_tool_step = b.addRunArtifact(deb_tool);
+    deb_tool_step.step.dependOn(b.getInstallStep());
+
+    deb_tool_step.addArgs(&.{ "--name", name });
+    deb_tool_step.addArgs(&.{ "--version", version });
+    deb_tool_step.addArg("--out");
+    _ = deb_tool_step.addOutputDirectoryArg2(b.fmt("deb/{s}_{s}-1_{s}", .{
+        name,
+        version,
+        arch_str,
+    }), .{});
+    deb_tool_step.addArgs(&.{ "--arch", arch_str });
+
+    const apt_step = b.step("apt-package", "Build a apt package");
+    apt_step.dependOn(&deb_tool_step.step);
 }

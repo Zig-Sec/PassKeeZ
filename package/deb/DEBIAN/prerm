@@ -1,0 +1,7 @@
+#!/bin/sh
+
+# Stopping PassKeeZ service...
+systemctl --user --machine=${SUDO_USER}@ stop passkeez.service || true
+
+# Disabling PassKeeZ service...
+systemctl --user --machine=${SUDO_USER}@ disable passkeez.service || true

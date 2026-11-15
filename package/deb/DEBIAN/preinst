@@ -1,0 +1,10 @@
+#!/bin/sh
+
+# Exit immediately if any command returns a non-zero exit status
+set -e
+
+# Stopping PassKeeZ service...
+systemctl --user --machine=${SUDO_USER}@ stop passkeez.service || true
+
+# Disabling PassKeeZ service...
+systemctl --user --machine=${SUDO_USER}@ disable passkeez.service || true
