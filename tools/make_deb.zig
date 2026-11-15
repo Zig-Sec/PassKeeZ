@@ -88,7 +88,7 @@ pub fn main(init: std.process.Init) !void {
     var buffer: [4096]u8 = undefined;
     {
         var fcontrol_writer = fcontrol.writer(io, &buffer);
-        try fcontrol_writer.interface.print(control, .{ name, version });
+        try fcontrol_writer.interface.print(control, .{ name, version, arch });
         try fcontrol_writer.flush();
     }
 
@@ -123,7 +123,7 @@ const control =
     \\Version: {s}
     \\Maintainer: David P. Sugar <software@thesugar.de>
     \\Depends: libc6, zigenity (>= 0.6.0)
-    \\Architecture: amd64
+    \\Architecture: {s}
     \\Hompage: https://codeberg.org/r4gus/PassKeeZ
     \\Description: PassKeeZ is a FIDO2/ Passkey compatible authenticator implementation for Linux
     \\
