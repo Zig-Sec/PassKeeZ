@@ -12,31 +12,15 @@ pinUvAuthProtocol: ?keylib.ctap.pinuv.common.PinProtocol = null,
 /// First 16 bytes of HMAC-SHA-256 of contents using pinUvAuthToken
 pinUvAuthParam: ?keylib.ctap.pinuv.common.PinUvAuthParam = null,
 
-pub fn cborStringify(self: *const @This(), options: cbor.Options, out: anytype) !void {
-    _ = options;
-
-    try cbor.stringify(self, .{
+pub fn cborSettings() cbor.DataItem.Settings {
+    return .{
         .field_settings = &.{
             .{ .name = "subCommand", .field_options = .{ .alias = "1", .serialization_type = .Integer }, .value_options = .{ .enum_serialization_type = .Integer } },
             .{ .name = "subCommandParams", .field_options = .{ .alias = "2", .serialization_type = .Integer } },
             .{ .name = "pinUvAuthProtocol", .field_options = .{ .alias = "3", .serialization_type = .Integer }, .value_options = .{ .enum_serialization_type = .Integer } },
             .{ .name = "pinUvAuthParam", .field_options = .{ .alias = "4", .serialization_type = .Integer } },
         },
-        .ignore_override = true,
-    }, out);
-}
-
-pub fn cborParse(item: cbor.DataItem, options: cbor.Options) !@This() {
-    return try cbor.parse(@This(), item, .{
-        .allocator = options.allocator,
-        .ignore_override = true, // prevent infinite loops
-        .field_settings = &.{
-            .{ .name = "subCommand", .field_options = .{ .alias = "1", .serialization_type = .Integer }, .value_options = .{ .enum_serialization_type = .Integer } },
-            .{ .name = "subCommandParams", .field_options = .{ .alias = "2", .serialization_type = .Integer } },
-            .{ .name = "pinUvAuthProtocol", .field_options = .{ .alias = "3", .serialization_type = .Integer }, .value_options = .{ .enum_serialization_type = .Integer } },
-            .{ .name = "pinUvAuthParam", .field_options = .{ .alias = "4", .serialization_type = .Integer } },
-        },
-    });
+    };
 }
 
 /// List of sub commands for credential management
@@ -69,28 +53,13 @@ pub const SubCommandParams = struct {
         }
     }
 
-    pub fn cborStringify(self: *const @This(), options: cbor.Options, out: anytype) !void {
-        _ = options;
-
-        try cbor.stringify(self, .{
+    pub fn cborSettings() cbor.DataItem.Settings {
+        return .{
             .field_settings = &.{
                 .{ .name = "rpIDHash", .field_options = .{ .alias = "1", .serialization_type = .Integer } },
                 .{ .name = "credentialID", .field_options = .{ .alias = "2", .serialization_type = .Integer } },
                 .{ .name = "user", .field_options = .{ .alias = "3", .serialization_type = .Integer } },
             },
-            .ignore_override = true,
-        }, out);
-    }
-
-    pub fn cborParse(item: cbor.DataItem, options: cbor.Options) !@This() {
-        return try cbor.parse(@This(), item, .{
-            .allocator = options.allocator,
-            .ignore_override = true, // prevent infinite loops
-            .field_settings = &.{
-                .{ .name = "rpIDHash", .field_options = .{ .alias = "1", .serialization_type = .Integer } },
-                .{ .name = "credentialID", .field_options = .{ .alias = "2", .serialization_type = .Integer } },
-                .{ .name = "user", .field_options = .{ .alias = "3", .serialization_type = .Integer } },
-            },
-        });
+        };
     }
 };

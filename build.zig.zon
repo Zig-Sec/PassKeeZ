@@ -13,8 +13,9 @@
             .hash = "kdbx-0.7.0-eJXZBMIUDABoZVail-5E0n-BtWTSdT7iygyf1SycZh86",
         },
         .keylib = .{
-            .url = "git+https://codeberg.org/r4gus/keylib#5b3bed6e0e80a0dd1f9f16321c952f41a2128549",
-            .hash = "keylib-0.11.0-mbYjkz4hDAC-3slFfdmZj1qmbImYO-rOcchkgCIaph8U",
+            //.url = "git+https://codeberg.org/r4gus/keylib#5b3bed6e0e80a0dd1f9f16321c952f41a2128549",
+            //.hash = "keylib-0.11.0-mbYjkz4hDAC-3slFfdmZj1qmbImYO-rOcchkgCIaph8U",
+            .path = "../keylib",
         },
         .dvui = .{
             .url = "git+https://github.com/david-vanderson/dvui#bed60d8693f510508a70675fb53d4c248fa16cac",

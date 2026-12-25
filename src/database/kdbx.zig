@@ -197,8 +197,8 @@ fn setCredential(
     const db: *kdbx.Database = @as(*kdbx.Database, @ptrCast(@alignCast(self.db.?)));
 
     const grp = db.body.root.getGroupByName("Passkeys") orelse return error.DatabaseError;
-    const id = Uuid.urn.deserialize(data.id.get()) catch {
-        std.log.err("The entry id {s} is not a UUID", .{data.id.get()});
+    const id = Uuid.urn.deserialize(data.id) catch {
+        std.log.err("The entry id {s} is not a UUID", .{data.id});
         return error.Other;
     };
 
@@ -232,9 +232,9 @@ fn setCredential(
 
     e.setKeePassXCPasskeyValues(
         self.io,
-        data.rp.id.get(),
-        if (data.user.name) |name| name.get() else "",
-        data.user.id.get(),
+        data.rp.id,
+        if (data.user.name) |name| name else "",
+        data.user.id,
         pem_key,
         data.cred_random_with_uv,
     ) catch return TDatabase.Error.DatabaseError;
@@ -513,17 +513,17 @@ fn credentialFromEntry(
 
     const cid = if (entry.times.creation_time < @"2026-08-07 10:30 UTC (KDBX time)") blk: {
         std.log.debug("old credential with cred_id: {x}", .{cred_id});
-        break :blk try allocator.dupe(u8, cred_id);
+        break :blk try aexternal.dupe(u8, cred_id);
     } else blk: {
         l = try std.base64.url_safe_no_pad.Decoder.calcSizeForSlice(cred_id);
-        const cred_id_ = try allocator.alloc(u8, l);
+        const cred_id_ = try aexternal.alloc(u8, l);
         try std.base64.url_safe_no_pad.Decoder.decode(cred_id_, cred_id);
         std.log.debug("new credential with cred_id: {x}", .{cred_id_});
         break :blk cred_id_;
     };
-    defer {
+    errdefer {
         std.crypto.secureZero(u8, cid);
-        allocator.free(cid);
+        aexternal.free(cid);
     }
 
     var prf_key: ?[32]u8 = if (entry.get("KPEX_PASSKEY_PRF")) |prf_key| blk: {
@@ -541,14 +541,14 @@ fn credentialFromEntry(
     };
 
     return .{
-        .id = (try keylib.common.dt.ABS128B.fromSlice(cid)).?,
-        .user = try keylib.common.User.new(uid.?, user_name, user_name),
-        .rp = try keylib.common.RelyingParty.new(rp_id, null),
+        .id = cid,
+        .user = try keylib.common.User.new(uid.?, user_name, user_name, aexternal),
+        .rp = try keylib.common.RelyingParty.new(rp_id, null, aexternal),
         .sign_count = 0,
         .key = k,
         .created = 0,
         .discoverable = true,
-        .policy = .userVerificationRequired,
+        .policy = .userVerificationRequired, // authenticators may choose a higher verification level
         .be = entry.getKpexBe(),
         .bs = entry.getKpexBs(),
         .cred_random_with_uv = prf_key,

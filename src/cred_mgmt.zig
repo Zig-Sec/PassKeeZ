@@ -13,6 +13,30 @@ pub fn authenticatorCredentialManagement(
     request: []const u8,
     out: *std.Io.Writer,
 ) keylib.ctap.StatusCodes {
+    var status: keylib.ctap.StatusCodes = .ctap1_err_success;
+
+    authenticatorCredentialManagement_(
+        auth,
+        request,
+        out,
+        &status,
+    ) catch |e| {
+        if (status == .ctap1_err_success) {
+            status = .ctap1_err_other;
+        }
+
+        std.log.err("authenticatorCredentialManagement request failed with error: {any}", .{e});
+    };
+
+    return status;
+}
+
+pub fn authenticatorCredentialManagement_(
+    auth: *keylib.ctap.authenticator.Auth,
+    request: []const u8,
+    out: *std.Io.Writer,
+    rstatus: *keylib.ctap.StatusCodes,
+) !void {
     const S = struct {
         const max = 1000;
         var i: i64 = 0;
@@ -43,36 +67,36 @@ pub fn authenticatorCredentialManagement(
         }
     };
 
-    const di = cbor.DataItem.new(request) catch {
-        return .ctap2_err_invalid_cbor;
+    var reader = std.Io.Reader.fixed(request);
+    const di = cbor.DataItem.new(&reader) catch {
+        rstatus.* = .ctap2_err_invalid_cbor;
+        return error.InvalidCbor;
     };
 
-    const cmReq = cbor.parse(Request, di, .{}) catch |err| {
+    const cmReq = di.decode(Request, .{}) catch |err| {
         std.log.err("authenticatorCredentialManagement: Unable to parse arguments ({any})", .{err});
         return .ctap2_err_invalid_cbor;
     };
 
-    var status: keylib.ctap.StatusCodes = .ctap1_err_success;
     const res = switch (cmReq.subCommand) {
-        .getCredsMetadata => getCredsMetadata(auth, &cmReq, &status),
-        .enumerateRPsBegin => enumerateRPsBegin(auth, &cmReq, &status, S),
-        .enumerateRPsGetNextRP => enumerateRPsGetNextRP(&status, auth.io, S),
-        .enumerateCredentialsBegin => enumerateCredentialsBegin(auth, &cmReq, &status, S),
-        .enumerateCredentialsGetNextCredential => enumerateCredentialsGetNextCredential(auth, &status),
-        .deleteCredential => deleteCredential(auth, &cmReq, &status, S),
+        .getCredsMetadata => getCredsMetadata(auth, &cmReq, rstatus),
+        .enumerateRPsBegin => enumerateRPsBegin(auth, &cmReq, rstatus, S),
+        .enumerateRPsGetNextRP => enumerateRPsGetNextRP(rstatus, auth.io, S),
+        .enumerateCredentialsBegin => enumerateCredentialsBegin(auth, &cmReq, rstatus, S),
+        .enumerateCredentialsGetNextCredential => enumerateCredentialsGetNextCredential(auth, rstatus),
+        .deleteCredential => deleteCredential(auth, &cmReq, rstatus, S),
         else => error.ctap2_err_other,
     } catch {
         return .ctap1_err_other;
     };
+    defer res.deinit(auth.allocator);
 
-    if (status != .ctap1_err_success) return status;
+    if (rstatus.* != .ctap1_err_success) return error.Other;
 
-    cbor.stringify(res, .{}, out) catch {
+    cbor.DataItem.encode(out, res, .{}) catch {
         std.log.err("credentialManagement: cbor encoding error", .{});
         return keylib.ctap.StatusCodes.ctap1_err_other;
     };
-
-    return status;
 }
 
 pub fn enumerateRPsBegin(auth: *keylib.ctap.authenticator.Auth, req: *const Request, status: *keylib.ctap.StatusCodes, state: anytype) Response {
@@ -115,6 +139,7 @@ pub fn enumerateRPsBegin(auth: *keylib.ctap.authenticator.Auth, req: *const Requ
     state.deinitRps();
     state.rps = .empty;
     state.rps.?.append(state.allocator, cred.rp) catch {
+        cred.deinit(auth.allocator);
         state.deinitRps();
         status.* = .ctap1_err_other;
         return .{};
@@ -131,7 +156,7 @@ pub fn enumerateRPsBegin(auth: *keylib.ctap.authenticator.Auth, req: *const Requ
         const rp = cred.rp;
 
         for (state.rps.?.items) |rp2| {
-            if (std.mem.eql(u8, rp.id.get(), rp2.id.get())) continue :outer;
+            if (std.mem.eql(u8, rp.id, rp2.id)) continue :outer;
         }
 
         state.rps.?.append(state.allocator, rp) catch {

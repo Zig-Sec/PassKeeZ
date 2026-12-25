@@ -18,7 +18,7 @@ const allocator = gpa.allocator();
 const State = @import("State.zig");
 
 var fetch_index: ?usize = null;
-var fetch_rp: ?dt.ABS128T = null;
+var fetch_rp: ?[]const u8 = null;
 var fetch_hash: ?[32]u8 = null;
 var fetch_ts: ?i64 = null;
 
@@ -121,8 +121,8 @@ pub fn main(init: std.process.Init) !void {
             .{ .cmd = 0x04, .cb = keylib.ctap.commands.authenticator.authenticatorGetInfo },
             .{ .cmd = 0x06, .cb = keylib.ctap.commands.authenticator.authenticatorClientPin },
             .{ .cmd = 0x08, .cb = keylib.ctap.commands.authenticator.authenticatorGetNextAssertion },
-            .{ .cmd = 0x0a, .cb = @import("cred_mgmt.zig").authenticatorCredentialManagement },
-            .{ .cmd = 0x41, .cb = @import("cred_mgmt.zig").authenticatorCredentialManagement },
+            //.{ .cmd = 0x0a, .cb = @import("cred_mgmt.zig").authenticatorCredentialManagement },
+            //.{ .cmd = 0x41, .cb = @import("cred_mgmt.zig").authenticatorCredentialManagement },
             .{ .cmd = 0x0b, .cb = keylib.ctap.commands.authenticator.authenticatorSelection },
         },
         // The settings are returned by a getInfo request and describe the capabilities
@@ -174,7 +174,7 @@ pub fn main(init: std.process.Init) !void {
         },
         // Here we initialize the pinUvAuth token data structure wich handles the generation
         // and management of pinUvAuthTokens.
-        .token = keylib.ctap.pinuv.PinUvAuth.v2(init.io),
+        .token = keylib.ctap.pinuv.PinUvAuth.v2(init.io, allocator),
         .io = init.io,
         // This allocator is used by the authenticator instance and is
         // also passed to every callback.
@@ -213,8 +213,23 @@ pub fn main(init: std.process.Init) !void {
     };
     defer u.close();
 
+    // Pressing Ctrl+D (EOF on stdin) terminates the main loop gracefully, i.e. all
+    // deferred cleanup runs and the DebugAllocator reports potential memory leaks.
+    // We only watch stdin if it's a terminal; otherwise (e.g. stdin redirected
+    // from /dev/null) we would read EOF immediately and exit right away.
+    const stdin = std.Io.File.stdin();
+    const watch_stdin = stdin.isTty(init.io) catch false;
+    if (watch_stdin) std.log.info("press Ctrl+D to stop the authenticator", .{});
+
     // This is the main loop
     while (true) {
+        // Checked between requests, so a request that is being processed
+        // always completes before we shut down.
+        if (watch_stdin and stdinClosed(stdin)) {
+            std.log.info("received Ctrl+D, shutting down", .{});
+            break;
+        }
+
         // The `rearm_conf_watcher` tells us that the configuration file
         // has been changed, i.e., we reload the configuration and "rearm"
         // the watcher.
@@ -324,6 +339,28 @@ fn doKeepAliveLoop(io: std.Io, cid: u32, u: *uhid.Uhid) !void {
         try u.write(&buffer);
         std.log.debug("CTAPHID_KEEPALIVE", .{});
     }
+}
+
+/// Returns `true` if stdin reached EOF, i.e. the user pressed Ctrl+D.
+///
+/// Never blocks: stdin is polled with a timeout of 0 and only read if data
+/// (or EOF) is available. Lines typed by the user are read and discarded.
+fn stdinClosed(stdin: std.Io.File) bool {
+    var fds = [_]std.posix.pollfd{.{
+        .fd = stdin.handle,
+        .events = std.posix.POLL.IN,
+        .revents = 0,
+    }};
+    const n = std.posix.poll(&fds, 0) catch return false;
+    if (n == 0) return false;
+
+    // The terminal went away (e.g. the terminal window was closed).
+    if (fds[0].revents & (std.posix.POLL.HUP | std.posix.POLL.ERR) != 0) return true;
+
+    // In canonical terminal mode Ctrl+D on an empty line makes read() return 0.
+    var buf: [256]u8 = undefined;
+    const len = std.posix.read(stdin.handle, &buf) catch return false;
+    return len == 0;
 }
 
 // /////////////////////////////////////////
@@ -439,7 +476,7 @@ pub fn my_up(
 
     const text = std.fmt.allocPrint(allocator, "{s} {s}", .{
         i18n.get(State.get().conf.lang).user_presence,
-        if (rp) |rp_| rp_.id.get() else i18n.get(State.get().conf.lang).user_presence_fallback,
+        if (rp) |rp_| rp_.id else i18n.get(State.get().conf.lang).user_presence_fallback,
     }) catch |e| {
         std.log.err("up: unable to allocate memory for text ({any})", .{e});
         return UpResult.Denied;
@@ -474,15 +511,15 @@ pub fn my_up(
 }
 
 pub fn my_read_first(
-    id: ?dt.ABS128B,
-    rp: ?dt.ABS128T,
+    id: ?[]const u8,
+    rp: ?[]const u8,
     hash: ?[32]u8,
     a: std.mem.Allocator,
     io: std.Io,
 ) CallbackError!Credential {
     std.log.debug("my_first_read:\n  id:   {s}\n  rpId: {s}", .{
-        if (id) |uid| uid.get() else "n.a.",
-        if (rp) |rpid| rpid.get() else "n.a.",
+        if (id) |uid| uid else "n.a.",
+        if (rp) |rpid| rpid else "n.a.",
     });
 
     if (State.get().database == null) {
@@ -491,18 +528,24 @@ pub fn my_read_first(
     }
 
     fetch_index = 0;
-    fetch_rp = null;
+    if (fetch_rp) |rp_| {
+        a.free(rp_);
+        fetch_rp = null;
+    }
     fetch_hash = null;
     fetch_ts = std.Io.Timestamp.now(io, .real).toMilliseconds();
 
     if (rp != null or hash != null) {
-        fetch_rp = rp;
+        if (rp) |rp_| fetch_rp = try a.dupe(u8, rp_);
         fetch_hash = hash;
 
-        const cred = State.get().database.?.getCredential(&State.get().database.?, if (fetch_rp) |frp| frp.get() else null, hash, &fetch_index.?, a) catch |e| {
+        const cred = State.get().database.?.getCredential(&State.get().database.?, if (fetch_rp) |frp| frp else null, hash, &fetch_index.?, a) catch |e| {
             std.log.debug("No entry found: {any}", .{e});
             fetch_index = null;
-            fetch_rp = null;
+            if (fetch_rp) |rp_| {
+                a.free(rp_);
+                fetch_rp = null;
+            }
             fetch_hash = null;
             fetch_ts = null;
             return error.DoesNotExist;
@@ -513,7 +556,10 @@ pub fn my_read_first(
         return State.get().database.?.getCredential(&State.get().database.?, null, null, &fetch_index.?, a) catch |e| {
             std.log.debug("No entry found: {any}", .{e});
             fetch_index = null;
-            fetch_rp = null;
+            if (fetch_rp) |rp_| {
+                a.free(rp_);
+                fetch_rp = null;
+            }
             fetch_hash = null;
             fetch_ts = null;
             return error.DoesNotExist;
@@ -537,17 +583,23 @@ pub fn my_read_next(
     std.log.debug("my_read_next: fetch_ts {any}, fetch_index {any}, fetch_rp {any}", .{ fetch_ts, fetch_index, fetch_rp });
     if (fetch_ts == null or fetch_index == null) {
         fetch_index = null;
-        fetch_rp = null;
+        if (fetch_rp) |rp_| {
+            a.free(rp_);
+            fetch_rp = null;
+        }
         fetch_hash = null;
         fetch_ts = null;
 
         return error.Other;
     }
 
-    return State.get().database.?.getCredential(&State.get().database.?, if (fetch_rp) |rp| rp.get() else null, fetch_hash, &fetch_index.?, a) catch |e| {
+    return State.get().database.?.getCredential(&State.get().database.?, if (fetch_rp) |rp| rp else null, fetch_hash, &fetch_index.?, a) catch |e| {
         std.log.debug("No entry found: {any}", .{e});
         fetch_index = null;
-        fetch_rp = null;
+        if (fetch_rp) |rp_| {
+            a.free(rp_);
+            fetch_rp = null;
+        }
         fetch_hash = null;
         fetch_ts = null;
         return error.DoesNotExist;
