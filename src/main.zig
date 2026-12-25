@@ -72,6 +72,11 @@ const H = struct {
 pub fn main(init: std.process.Init) !void {
     defer _ = gpa.detectLeaks();
 
+    defer {
+        // State of an unfinished read_first/read_next iteration.
+        if (fetch_rp) |rp| allocator.free(rp);
+    }
+
     // We need the path to the home folder.
     // TODO: add command line argument as backup
     const home = init.minimal.environ.getAlloc(allocator, "HOME") catch |e| {
@@ -200,6 +205,7 @@ pub fn main(init: std.process.Init) !void {
         std.log.err("[main]: failed to initialize authenticator ({any})", .{e});
         std.process.exit(1);
     };
+    defer auth.deinit();
 
     // Here we instantiate a CTAPHID handler.
     var ctaphid = keylib.ctap.transports.ctaphid.authenticator.CtapHid.init(allocator, init.io);

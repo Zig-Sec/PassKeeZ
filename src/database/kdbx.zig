@@ -230,6 +230,13 @@ fn setCredential(
     };
     defer self.allocator.free(pem_key);
 
+    // When overwriting an existing credential, the entry already owns a tags
+    // string. `setKeePassXCPasskeyValues` replaces it without freeing it first.
+    if (e.tags) |tags| {
+        self.allocator.free(tags);
+        e.tags = null;
+    }
+
     e.setKeePassXCPasskeyValues(
         self.io,
         data.rp.id,
