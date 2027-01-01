@@ -185,7 +185,7 @@ pub fn main(init: std.process.Init) !void {
         // also passed to every callback.
         //
         // As a general rule:
-        // 1. If pass a credential to the authenticator instance via
+        // 1. If you pass a credential to the authenticator instance via
         //    a read or read_next callback, make sure to copy the all
         //    dynamic fields of the `Credential` (currently this is
         //    only the `key`). The instance will automatically call deinit
@@ -314,6 +314,10 @@ pub fn main(init: std.process.Init) !void {
                         std.log.err("unable to write usb packet ({any})", .{e});
                         break :blk;
                     };
+
+                    // hidraw buffers only 63 reports per reader and silently drops the rest.
+                    // uhid has no backpressure, so pace like a full-speed USB endpoint.
+                    init.io.sleep(.fromMilliseconds(1), .awake) catch {};
                 }
             }
         }
