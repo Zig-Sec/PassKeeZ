@@ -227,6 +227,30 @@ fn setCredential(
             const pem_key = try kdbx.pem.pemFromKey(kp, self.allocator);
             break :blk pem_key;
         },
+        .@"ML-DSA-44" => blk: {
+            const seed = data.key.priv orelse return TDatabase.Error.NoKey;
+            if (seed.len != 32) return error.InvalidKeyLength;
+
+            const asn1 = kdbx.pem.asn1FromMlDsaSeed(seed[0..32].*, .MLDSA44);
+
+            break :blk try kdbx.pem.pemFromAsn1(asn1[0..], self.allocator);
+        },
+        .@"ML-DSA-65" => blk: {
+            const seed = data.key.priv orelse return TDatabase.Error.NoKey;
+            if (seed.len != 32) return error.InvalidKeyLength;
+
+            const asn1 = kdbx.pem.asn1FromMlDsaSeed(seed[0..32].*, .MLDSA65);
+
+            break :blk try kdbx.pem.pemFromAsn1(asn1[0..], self.allocator);
+        },
+        .@"ML-DSA-87" => blk: {
+            const seed = data.key.priv orelse return TDatabase.Error.NoKey;
+            if (seed.len != 32) return error.InvalidKeyLength;
+
+            const asn1 = kdbx.pem.asn1FromMlDsaSeed(seed[0..32].*, .MLDSA87);
+
+            break :blk try kdbx.pem.pemFromAsn1(asn1[0..], self.allocator);
+        },
         else => return error.InvalidCipherSuite,
     };
     defer self.allocator.free(pem_key);
@@ -463,13 +487,34 @@ fn credentialFromEntry(
     const pem_key = entry.get("KPEX_PASSKEY_PRIVATE_KEY_PEM").?;
     const k_ = kdbx.pem.asymmetricKeyPairFromPem(pem_key, allocator) catch return error.InvalidKey;
 
-    const k = switch (k_) {
+    const k: cbor.cose.Key = blk: switch (k_) {
         .EcdsaP256Sha256 => |k| try cbor.cose.Key.fromP256PrivPub(
             .Es256,
             k.secret_key,
             k.public_key,
             aexternal,
         ),
+        .MLDSA44 => |k| {
+            break :blk .{
+                .kty = .AKP,
+                .alg = .@"ML-DSA-44",
+                .priv = try allocator.dupe(u8, &k),
+            };
+        },
+        .MLDSA65 => |k| {
+            break :blk .{
+                .kty = .AKP,
+                .alg = .@"ML-DSA-65",
+                .priv = try allocator.dupe(u8, &k),
+            };
+        },
+        .MLDSA87 => |k| {
+            break :blk .{
+                .kty = .AKP,
+                .alg = .@"ML-DSA-87",
+                .priv = try allocator.dupe(u8, &k),
+            };
+        },
     };
     errdefer k.deinit(aexternal);
 

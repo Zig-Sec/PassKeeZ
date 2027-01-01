@@ -33,7 +33,8 @@ const algs_minimal: []const PublicKeyCredentialParameters = &.{
 };
 
 const algs_mldsa: []const PublicKeyCredentialParameters = &.{
-    .{ .alg = .@"ML-DSA-87" },
+    // Depending on the makeCredential response, ML-DSA-87 might
+    // be too large so we don't offer it.
     .{ .alg = .@"ML-DSA-65" },
     .{ .alg = .@"ML-DSA-44" },
     .{ .alg = .Es256 },
