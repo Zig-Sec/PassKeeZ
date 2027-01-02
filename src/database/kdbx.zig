@@ -48,6 +48,11 @@ fn init(self: *TDatabase) TDatabase.Error!void {
     };
     defer file.close(self.io);
 
+    const stat_ = file.stat(self.io) catch null;
+    if (stat_) |stat| {
+        self.db_file_permissions = stat.permissions;
+    }
+
     var buffer: [1024]u8 = undefined;
     var reader = file.reader(self.io, &buffer);
 
@@ -109,6 +114,7 @@ fn save(self: *const TDatabase) TDatabase.Error!void {
         self.path,
         raw.written(),
         self.home,
+        self.db_file_permissions,
     ) catch |e| {
         std.log.err("Cannot to save database: {any}", .{e});
         return error.DatabaseError;

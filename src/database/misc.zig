@@ -34,27 +34,33 @@ pub fn createFile(io: std.Io, path: []const u8, home: []const u8) !std.Io.File {
         const file = try home_dir.createFile(io, path[2..], .{
             .exclusive = true,
             .read = true,
+            .permissions = @fromBackingInt(0o600),
         });
         break :blk file;
     } else if (path.len >= 1 and path[0] == '/') blk: {
         const file = try std.Io.Dir.createFileAbsolute(io, path[0..], .{
             .exclusive = true,
             .read = true,
+            .permissions = @fromBackingInt(0o600),
         });
         break :blk file;
     } else blk: {
         const file = try std.Io.Dir.cwd().createFile(io, path, .{
             .exclusive = true,
             .read = true,
+            .permissions = @fromBackingInt(0o600),
         });
         break :blk file;
     };
 }
 
-pub fn writeFile(a: std.mem.Allocator, io: std.Io, path: []const u8, data: []const u8, home: []const u8) !void {
+pub fn writeFile(a: std.mem.Allocator, io: std.Io, path: []const u8, data: []const u8, home: []const u8, permissions: ?std.Io.File.Permissions) !void {
     const tmp_file_name = "/tmp/passkeez.tmp";
 
-    var f2 = std.Io.Dir.createFileAbsolute(io, tmp_file_name, .{ .truncate = true }) catch |e| {
+    var f2 = std.Io.Dir.createFileAbsolute(io, tmp_file_name, .{
+        .truncate = true,
+        .permissions = @fromBackingInt(0o600),
+    }) catch |e| {
         std.log.err("Cannot create temporary file: {any}", .{e});
         return e;
     };
@@ -74,17 +80,21 @@ pub fn writeFile(a: std.mem.Allocator, io: std.Io, path: []const u8, data: []con
         };
         defer a.free(new_file_path);
 
-        std.Io.Dir.copyFileAbsolute(tmp_file_name, new_file_path, io, .{}) catch |e| {
+        std.Io.Dir.copyFileAbsolute(tmp_file_name, new_file_path, io, .{
+            .permissions = if (permissions) |p| p else @fromBackingInt(0o600),
+        }) catch |e| {
             std.log.err("Cannot save file to `{s}`: {any}", .{ new_file_path, e });
             return e;
         };
     } else if (path.len >= 1 and path[0] == '/') {
-        std.Io.Dir.copyFileAbsolute(tmp_file_name, path, io, .{}) catch |e| {
+        std.Io.Dir.copyFileAbsolute(tmp_file_name, path, io, .{
+            .permissions = if (permissions) |p| p else @fromBackingInt(0o600),
+        }) catch |e| {
             std.log.err("Cannot save file to `{s}`: {any}", .{ path, e });
             return e;
         };
     } else {
-        std.log.err("support for file prefix not implemented yet!!!", .{});
+        std.log.err("support for file prefix for '{s}' not implemented yet!!!", .{path});
         return error.InvalidFilePrefix;
     }
 }
