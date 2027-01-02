@@ -28,6 +28,7 @@ path: []const u8,
 home: []const u8, // TODO: don't know if this is the right place
 pw: []const u8,
 db: ?*anyopaque = null,
+db_file_permissions: ?std.Io.File.Permissions = null,
 allocator: std.mem.Allocator,
 io: std.Io,
 

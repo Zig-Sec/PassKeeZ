@@ -10,7 +10,8 @@ mkdir -p /home/${SUDO_USER}/.local/share/systemd/user
 cat << EOF > /home/${SUDO_USER}/.local/share/systemd/user/passkeez.service
 [Unit]
 Description=FIDO2/ Passkey compatible authenticator for Linux
-After=network.target
+After=network.target graphical-session.target
+PartOf=graphical-session.target
 
 [Service]
 Type=simple
@@ -20,7 +21,7 @@ Restart=always
 RestartSec=3
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
 EOF
 
 # Configure everything else

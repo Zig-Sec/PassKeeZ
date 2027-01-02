@@ -8,8 +8,8 @@ pub const default_db_path = "~/" ++ config_dir_name ++ "/db.kdbx";
 db_path: []const u8 = default_db_path,
 /// Language
 lang: []const u8 = "english",
-/// MLDSA signature algorithm support (TODO: WIP)
-mldsa: bool = false,
+/// MLDSA signature algorithm support
+mldsa: bool = true,
 /// Lock memory
 /// Probably requires raising the limits in /etc/security/limits.conf
 ///                hard    memlock          65536
@@ -68,7 +68,7 @@ pub fn openOrCreate(a: std.mem.Allocator, io: std.Io, home_: []const u8) !std.Io
     var home = try std.Io.Dir.openDirAbsolute(io, home_, .{});
     defer home.close(io);
 
-    var conf_dir = try home.createDirPathOpen(io, config_dir_name, .{});
+    var conf_dir = try home.createDirPathOpen(io, config_dir_name, .{ .permissions = @fromBackingInt(0o700) });
     defer conf_dir.close(io);
 
     var f = conf_dir.openFile(
@@ -80,7 +80,10 @@ pub fn openOrCreate(a: std.mem.Allocator, io: std.Io, home_: []const u8) !std.Io
         const f = try conf_dir.createFile(
             io,
             config_name,
-            .{ .read = true },
+            .{
+                .read = true,
+                .permissions = @fromBackingInt(0o600),
+            },
         );
         created = true;
         break :blk f;
